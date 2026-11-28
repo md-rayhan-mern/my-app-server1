@@ -18,6 +18,7 @@ const postSchema = new mongoose.Schema(
     content: {
       type: String,
       trim: true,
+      required: true,
       maxlength: 5000,
     },
     media: [mediaSchema],
