@@ -35,15 +35,13 @@ class PostService {
       const friendIds = friendships.map((f) =>
         f.requester.equals(currentUserId) ? f.recipient : f.requester,
       );
-      friendIds.push(currentUserId);
+      // friendIds.push(currentUserId);
 
       matchCondition = {
         $or: [
-          {
-            author: { $in: friendIds },
-            privacy: { $in: ["public", "friends"] },
-          },
-          { privacy: "public" },
+          { privacy: "public" }, // ১. পৃথিবীর যেকারো করা সব পাবলিক পোস্ট (ফ্রেন্ড হোক বা না হোক)
+          { privacy: "friends", author: { $in: friendIds } }, // ২. শুধুমাত্র আপনার ফ্রেন্ডদের করা 'friends' পোস্ট
+          { author: currentUserId }, // ৩. আপনার নিজের করা সব পোস্ট (public, friends, এবং only_me)
         ],
       };
     }
