@@ -2,20 +2,45 @@ import mongoose from "mongoose";
 import { Post } from "../schema/post.model.js";
 import { Friendship } from "../schema/friendship.model.js";
 import { AppError } from "../utils/customAppError/customAppError.js";
+import { uploadOnCloudinary } from "../utils/cloudinary/cloudinary.js";
 
 class PostService {
   // নতুন পোস্ট তৈরি করার সার্ভিস
-  async createPost({ author, content, media, privacy }) {
+  //files = []
+  async createPost({ author, content, files = [], privacy }) {
     // লেখা বা মিডিয়া (ছবি/ভিডিও) কোনোটিই না থাকলে এরর থ্রো করবে
-    if (!content?.trim() && (!media || media.length === 0)) {
+    if (!content?.trim() && files.length === 0) {
       throw new AppError(
         "পোস্টে অবশ্যই কিছু লেখা অথবা ছবি/ভিডিও থাকতে হবে।",
         400,
       );
     }
+    // <-- ৪. নতুন যুক্ত করুন: সব ফাইল প্যারালালি Cloudinary-তে আপলোড করে [{ url, type }] তৈরি করা
+    const media = [];
+    if (files.length > 0) {
+      const uploadResults = await Promise.all(
+        files.map((file) => uploadOnCloudinary(file.path)),
+      );
+
+      uploadResults.forEach((result, index) => {
+        if (result?.secure_url) {
+          const isVideo = files[index].mimetype.startsWith("video/");
+          media.push({
+            url: result.secure_url,
+            type: isVideo ? "video" : "image",
+          });
+        }
+      });
+    }
+
     const post = await Post.create({ author, content, media, privacy });
     // পোস্ট তৈরি হওয়ার পর পোস্টদাতার নাম ও ছবি যুক্ত করে রিটার্ন করবে
-    return await post.populate("author", "name profilePic");
+    //return await post.populate("author", "name profilePic");
+    const populatedPost = await post.populate("author", "name profilePic");
+    return {
+      ...populatedPost.toObject(),
+      userReaction: null, // <-- ৫. নতুন যুক্ত করুন: নিউজফিডের সাথে ডাটা স্ট্রাকচার মিল রাখার জন্য
+    };
   }
 
   // হোম নিউজফিড জেনারেট করার সার্ভিস (Aggregation Pipeline)

@@ -3,12 +3,13 @@ import { apiResponse } from "../utils/apiRespons/apiResponse.js";
 import { postService } from "../service/post.service.js";
 
 export const createPost = asyncWrapper(async (req, res) => {
-  const { content, media, privacy } = req.body;
+  const { content, privacy } = req.body;
+  const files = req.files || [];
   const author = req.user._id;
   const post = await postService.createPost({
     author,
     content,
-    media,
+    files,
     privacy,
   });
 
