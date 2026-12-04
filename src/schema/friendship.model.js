@@ -14,7 +14,7 @@ const friendshipSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ["pending", "accepted", "blocked"],
+      enum: ["pending", "accepted", "blocked", "rejected"],
       default: "pending",
     },
   },

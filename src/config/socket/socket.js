@@ -1,0 +1,44 @@
+import { Server } from "socket.io";
+import { corsOptions } from "../cors/corsOptions.js";
+import { AppError } from "../../utils/customAppError/customAppError.js";
+
+let io;
+// অনলাইন ইউজারদের userId এবং socketId ম্যাপ করে রাখার জন্য
+const onlineUsers = new Map();
+
+export const initSocket = (httpServer) => {
+  io = new Server(httpServer, { cors: corsOptions });
+  io.on("connection", (socket) => {
+    console.log("🟢 ইউজার কানেক্ট হয়েছে:", socket.id);
+    // ফ্রন্টেন্ড থেকে ইউজার লগইন অবস্থায় থাকলে তার userId পাঠাবে
+    socket.on("register_user", (userId) => {
+      if (userId) {
+        console.log(userId);
+
+        onlineUsers.set(userId.toString(), socket.id);
+      }
+    });
+    // ইউজার ট্যাব বন্ধ করলে বা ডিসকানেক্ট হলে লিস্ট থেকে মুছে ফেলা
+    socket.on("disconnect", () => {
+      for (const [userId, socketId] of onlineUsers.entries()) {
+        if (socketId === socket.id) {
+          onlineUsers.delete(userId);
+          break;
+        }
+      }
+      console.log("🔴 ইউজার ডিসকানেক্ট হয়েছে:", socket.id);
+    });
+  });
+  return io;
+};
+// যেকোনো কন্ট্রোলার বা সার্ভিস ফাইল থেকে io ইনস্ট্যান্স পাওয়ার ফাংশন
+export const getIo = () => {
+  if (!io) {
+    throw new AppError("Socket.io has not been initialized yet!", 500);
+  }
+  return io;
+};
+// নির্দিষ্ট ইউজারের socketId বের করার হেল্পার ফাংশন
+export const getReceiverSocketId = (receiverId) => {
+  return onlineUsers.get(receiverId?.toString());
+};
