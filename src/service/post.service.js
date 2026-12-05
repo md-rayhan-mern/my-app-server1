@@ -8,8 +8,9 @@ class PostService {
   // নতুন পোস্ট তৈরি করার সার্ভিস
   //files = []
   async createPost({ author, content, files = [], privacy }) {
-    // লেখা বা মিডিয়া (ছবি/ভিডিও) কোনোটিই না থাকলে এরর থ্রো করবে
-    if (!content?.trim() && files.length === 0) {
+    const cleanContent = content?.trim() || "";
+    // ১. প্রাথমিক চেক: লেখা বা ফাইল কোনোটিই না থাকলে এরর থ্রো করবে
+    if (!cleanContent && files.length === 0) {
       throw new AppError(
         "পোস্টে অবশ্যই কিছু লেখা অথবা ছবি/ভিডিও থাকতে হবে।",
         400,
@@ -32,8 +33,19 @@ class PostService {
         }
       });
     }
-
-    const post = await Post.create({ author, content, media, privacy });
+    // ২. চূড়ান্ত চেক: ফাইল আপলোড ফেইল করলে যেন খালি পোস্ট সেভ না হয়
+    if (!cleanContent && media.length === 0) {
+      throw new AppError(
+        "ছবি বা ভিডিও আপলোড ব্যর্থ হয়েছে, দয়া করে আবার চেষ্টা করুন।",
+        500,
+      );
+    }
+    const post = await Post.create({
+      author,
+      content: cleanContent,
+      media,
+      privacy,
+    });
     // পোস্ট তৈরি হওয়ার পর পোস্টদাতার নাম ও ছবি যুক্ত করে রিটার্ন করবে
     //return await post.populate("author", "name profilePic");
     const populatedPost = await post.populate("author", "name profilePic");
