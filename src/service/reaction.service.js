@@ -1,9 +1,11 @@
 import mongoose from "mongoose";
 import { Reaction } from "../schema/reaction.model.js";
 import { Post } from "../schema/post.model.js";
+import { User } from "../schema/user/user.model.js";
 import { Comment } from "../schema/comment.model.js";
 import { Notification } from "../schema/notification.model.js";
 import { AppError } from "../utils/customAppError/customAppError.js";
+import { getIo, getReceiverSocketId } from "../config/socket/socket.js";
 
 class ReactionService {
   async toggleReaction({ userId, targetId, targetType, type }) {
@@ -27,6 +29,7 @@ class ReactionService {
 
       let updateQuery = {};
       let currentReaction = null;
+      let createdNotification = null; // <-- ৩. সকেটে পাঠানোর জন্য ভেরিয়েবল নেওয়া হলো
 
       if (!existingReaction) {
         // নতুন রিঅ্যাক্ট যোগ করা
@@ -42,17 +45,20 @@ class ReactionService {
         currentReaction = type;
         // নিজের পোস্টে নিজে রিঅ্যাক্ট না দিলে নোটিফিকেশন তৈরি করা
         if (!targetDoc.author.equals(userId)) {
-          await Notification.create(
+          const [notif] = await Notification.create(
             [
               {
                 recipient: targetDoc.author,
                 sender: userId,
                 type: "like",
+                reactionType: type, // <-- ৪. আপনার স্কিমার reactionType ফিল্ড
+                commentId: targetType === "Comment" ? targetId : null, // <-- ৫. কমেন্টে রিয়্যাক্ট হলে commentId বসবে
                 postId: targetType === "Post" ? targetId : targetDoc.postId,
               },
             ],
             { session },
           );
+          createdNotification = notif; // <-- ৬. সেভ হওয়া নোটিফিকেশনটি রাখা হলো
         }
       } else if (existingReaction.type === type) {
         // রিঅ্যাক্ট তুলে নেওয়া (Undo)
@@ -88,6 +94,21 @@ class ReactionService {
       ).select("reactionCounts");
 
       await session.commitTransaction();
+      // ৭. ট্রানজ্যাকশন সফল হওয়ার পর রিসিভার অনলাইনে থাকলে সকেটে পাঠানো
+      if (createdNotification) {
+        const receiverSocketId = getReceiverSocketId(targetDoc.author);
+        if (receiverSocketId) {
+          const senderInfo = await User.findById(userId)
+            .select("name email profilePic")
+            .lean();
+
+          const io = getIo();
+          io.to(receiverSocketId).emit("new_notification", {
+            ...createdNotification.toObject(),
+            sender: senderInfo,
+          });
+        }
+      }
 
       return {
         reactionCounts: updatedTarget.reactionCounts,

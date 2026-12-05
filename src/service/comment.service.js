@@ -3,6 +3,7 @@ import { Comment } from "../schema/comment.model.js";
 import { Post } from "../schema/post.model.js";
 import { Notification } from "../schema/notification.model.js";
 import { AppError } from "../utils/customAppError/customAppError.js";
+import { getIo, getReceiverSocketId } from "../config/socket/socket.js";
 
 class CommentService {
   // ১. সরাসরি পোস্টে কমেন্ট বা কমেন্টের রিপ্লাই তৈরি করা
@@ -47,22 +48,43 @@ class CommentService {
 
       // নোটিফিকেশন পাঠানো (নিজের পোস্ট বা কমেন্ট না হলে)
       const recipientId = parentComment ? parentComment.author : post.author;
+      let createdNotification = null; // <-- ২. সকেটে পাঠানোর জন্য ভেরিয়েবল নেওয়া হয়েছে
       if (!recipientId.equals(userId)) {
-        await Notification.create(
+        const [notif] = await Notification.create(
+          // <-- এখানে 'const [notif] =' যোগ করতে হবে
           [
             {
               recipient: recipientId,
               sender: userId,
-              type: parentComment ? "reply" : "comment", // রিপ্লাই হলে "reply", নাহলে "comment"
+              type: parentComment ? "reply" : "comment",
+              commentId: newComment._id, // <-- কমেন্টের আইডিটিও রাখুন
               postId,
             },
           ],
           { session },
         );
+        createdNotification = notif;
       }
 
       await session.commitTransaction();
-      return await newComment.populate("author", "name email profilePic");
+      // ৫. কমেন্টদাতার নাম ও ছবি পপুলেট করা হলো (আগে এটা return-এর সাথে ছিল)
+      const populatedComment = await newComment.populate(
+        "author",
+        "name email profilePic",
+      );
+
+      // ৬. নতুন যুক্ত করা হয়েছে: রিসিভার অনলাইনে থাকলে সকেটে রিয়েল-টাইম নোটিফিকেশন পাঠানো
+      if (createdNotification) {
+        const receiverSocketId = getReceiverSocketId(recipientId);
+        if (receiverSocketId) {
+          const io = getIo();
+          io.to(receiverSocketId).emit("new_notification", {
+            ...createdNotification.toObject(),
+            sender: populatedComment.author, // কমেন্টদাতার নাম ও ছবি পাঠানো হলো
+          });
+        }
+      }
+      return populatedComment; // <-- ৭. পপুলেট করা কমেন্টটি রিটার্ন করা হলো
     } catch (error) {
       await session.abortTransaction();
       throw error;

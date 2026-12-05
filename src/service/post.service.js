@@ -3,6 +3,8 @@ import { Post } from "../schema/post.model.js";
 import { Friendship } from "../schema/friendship.model.js";
 import { AppError } from "../utils/customAppError/customAppError.js";
 import { uploadOnCloudinary } from "../utils/cloudinary/cloudinary.js";
+import { Notification } from "../schema/notification.model.js";
+import { getIo, getReceiverSocketId } from "../config/socket/socket.js";
 
 class PostService {
   // নতুন পোস্ট তৈরি করার সার্ভিস
@@ -49,6 +51,50 @@ class PostService {
     // পোস্ট তৈরি হওয়ার পর পোস্টদাতার নাম ও ছবি যুক্ত করে রিটার্ন করবে
     //return await post.populate("author", "name profilePic");
     const populatedPost = await post.populate("author", "name profilePic");
+    // --- নতুন পোস্টের রিয়েল-টাইম নোটিফিকেশন লজিক শুরু ---
+    // প্রাইভেসি যদি 'only_me' না হয়, তবেই বন্ধুদের কাছে নোটিফিকেশন যাবে
+    if (post.privacy !== "only_me") {
+      const authorObjectId = new mongoose.Types.ObjectId(author);
+
+      // ১. ইউজারের সব accepted বন্ধুদের আইডি বের করা
+      const friendships = await Friendship.find({
+        $or: [{ requester: authorObjectId }, { recipient: authorObjectId }],
+        status: "accepted",
+      })
+        .select("requester recipient")
+        .lean();
+
+      const friendIds = friendships.map((f) =>
+        f.requester.equals(authorObjectId) ? f.recipient : f.requester,
+      );
+
+      // ২. যদি ইউজারের অন্তত ১ জন বন্ধু থাকে
+      if (friendIds.length > 0) {
+        // সব বন্ধুর জন্য ডাটাবেজে একসাথে নোটিফিকেশন সেভ করা (Bulk Insert)
+        const notificationsData = friendIds.map((friendId) => ({
+          recipient: friendId,
+          sender: authorObjectId,
+          type: "new_post",
+          postId: post._id,
+        }));
+
+        const savedNotifications =
+          await Notification.insertMany(notificationsData);
+
+        // ৩. যেসব বন্ধু বর্তমানে অনলাইনে আছে, তাদের কাছে সকেটে রিয়েল-টাইম ডেটা পাঠানো
+        const io = getIo();
+        savedNotifications.forEach((notif) => {
+          const receiverSocketId = getReceiverSocketId(notif.recipient);
+          if (receiverSocketId) {
+            io.to(receiverSocketId).emit("new_notification", {
+              ...notif.toObject(),
+              sender: populatedPost.author, // { _id, name, profilePic } ইতিমধ্যেই পপুলেট করা আছে!
+            });
+          }
+        });
+      }
+    }
+    // --- নতুন পোস্টের রিয়েল-টাইম নোটিফিকেশন লজিক শেষ ---
     return {
       ...populatedPost.toObject(),
       userReaction: null, // <-- ৫. নতুন যুক্ত করুন: নিউজফিডের সাথে ডাটা স্ট্রাকচার মিল রাখার জন্য

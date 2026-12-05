@@ -8,7 +8,7 @@ class NotificationService {
 
     const [notifications, unreadCount, totalCount] = await Promise.all([
       Notification.find({ recipient: userId })
-        .populate("sender", "name avatar username")
+        .populate("sender", "name email profilePic")
         .populate("postId", "content media")
         .sort({ createdAt: -1 })
         .skip(skip)
