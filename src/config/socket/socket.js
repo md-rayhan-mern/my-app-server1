@@ -9,11 +9,11 @@ const onlineUsers = new Map();
 export const initSocket = (httpServer) => {
   io = new Server(httpServer, { cors: corsOptions });
   io.on("connection", (socket) => {
-    console.log("🟢 ইউজার কানেক্ট হয়েছে:", socket.id);
-    // ফ্রন্টেন্ড থেকে ইউজার লগইন অবস্থায় থাকলে তার userId পাঠাবে
+    console.log("🟢 User connected:", socket.id);
+    // ফ্রন্টেন্ড থেকে ইউজার লগইন অবস্থায় থাকলে তার userId পাঠাবে
     socket.on("register_user", (userId) => {
       if (userId) {
-        console.log(userId);
+        console.log("User id: ", userId);
 
         onlineUsers.set(userId.toString(), socket.id);
       }
