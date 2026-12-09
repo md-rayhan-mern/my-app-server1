@@ -118,7 +118,7 @@ class FriendshipService {
       }).session(session);
 
       if (!friendship) {
-        throw new AppError("কোনো পেন্ডিং ফ্রেন্ড রিকোয়েস্ট পাওয়া যায়নি।", 404);
+        throw new AppError("No pending friend requests found.", 404);
       }
 
       friendship.status = "accepted";
@@ -333,6 +333,150 @@ class FriendshipService {
         },
       },
     ]);
+  }
+  // ৭. পেজিনেশনসহ বাকি সব ইউজারদের তালিকা (নতুন রিকোয়েস্ট পাঠানোর জন্য)
+  async getAllAvailableUsers({ userId, page = 1, limit = 12 }) {
+    const userObjectId = new mongoose.Types.ObjectId(userId);
+    const skip = (page - 1) * limit;
+
+    // যাদের সাথে ইতিমধ্যে accepted, pending, বা blocked সম্পর্ক আছে তাদের বের করা
+    const existingRelations = await Friendship.find({
+      $or: [{ requester: userObjectId }, { recipient: userObjectId }],
+      status: { $in: ["accepted", "pending", "blocked"] },
+    })
+      .select("requester recipient")
+      .lean();
+
+    const excludedIds = [userObjectId];
+    existingRelations.forEach((rel) => {
+      excludedIds.push(
+        rel.requester.equals(userObjectId) ? rel.recipient : rel.requester,
+      );
+    });
+
+    const filter = { _id: { $nin: excludedIds } };
+
+    // প্যারালালি ইউজার লিস্ট এবং মোট সংখ্যা বের করা
+    const [users, totalUsers] = await Promise.all([
+      User.find(filter)
+        .select("name email profilePic address")
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      User.countDocuments(filter),
+    ]);
+
+    const totalPages = Math.ceil(totalUsers / limit);
+
+    return {
+      users,
+      pagination: {
+        total: totalUsers,
+        page,
+        limit,
+        totalPages,
+        hasMore: page < totalPages,
+      },
+    };
+  }
+
+  // ৮. পেজিনেশনসহ স্পেশাল সাজেশন (মিউচুয়াল ফ্রেন্ড বা একই ঠিকানার ইউজার)
+  async getFriendSuggestions({ userId, page = 1, limit = 12 }) {
+    const userObjectId = new mongoose.Types.ObjectId(userId);
+    const skip = (page - 1) * limit;
+
+    const [currentUser, existingRelations] = await Promise.all([
+      User.findById(userObjectId).select("address").lean(),
+      Friendship.find({
+        $or: [{ requester: userObjectId }, { recipient: userObjectId }],
+      })
+        .select("requester recipient status")
+        .lean(),
+    ]);
+
+    const excludedIds = [userObjectId];
+    const myFriendIds = [];
+
+    existingRelations.forEach((rel) => {
+      const otherId = rel.requester.equals(userObjectId)
+        ? rel.recipient
+        : rel.requester;
+
+      if (["accepted", "pending", "blocked"].includes(rel.status)) {
+        excludedIds.push(otherId);
+      }
+      if (rel.status === "accepted") {
+        myFriendIds.push(otherId);
+      }
+    });
+
+    let mutualFriendUserIds = [];
+    if (myFriendIds.length > 0) {
+      const friendsOfFriends = await Friendship.find({
+        $or: [
+          { requester: { $in: myFriendIds } },
+          { recipient: { $in: myFriendIds } },
+        ],
+        status: "accepted",
+      })
+        .select("requester recipient")
+        .lean();
+
+      mutualFriendUserIds = friendsOfFriends.map((f) =>
+        myFriendIds.some((id) => id.equals(f.requester))
+          ? f.recipient
+          : f.requester,
+      );
+    }
+
+    const specialConditions = [];
+    if (mutualFriendUserIds.length > 0) {
+      specialConditions.push({ _id: { $in: mutualFriendUserIds } });
+    }
+    if (currentUser?.address?.addressText) {
+      specialConditions.push({
+        "address.addressText": {
+          $regex: currentUser.address.addressText,
+          $options: "i",
+        },
+      });
+    }
+
+    if (specialConditions.length === 0) {
+      return {
+        suggestions: [],
+        pagination: { total: 0, page, limit, totalPages: 0, hasMore: false },
+      };
+    }
+
+    const filter = {
+      _id: { $nin: excludedIds },
+      $or: specialConditions,
+    };
+
+    const [suggestions, totalSuggestions] = await Promise.all([
+      User.find(filter)
+        .select("name email profilePic address")
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      User.countDocuments(filter),
+    ]);
+
+    const totalPages = Math.ceil(totalSuggestions / limit);
+
+    return {
+      suggestions,
+      pagination: {
+        total: totalSuggestions,
+        page,
+        limit,
+        totalPages,
+        hasMore: page < totalPages,
+      },
+    };
   }
 }
 

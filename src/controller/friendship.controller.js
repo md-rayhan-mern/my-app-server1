@@ -90,3 +90,48 @@ export const getFriendList = asyncWrapper(async (req, res) => {
     .status(200)
     .json(new apiResponse(200, friends, "Friend list fetched successfully"));
 });
+
+// ৭. পেজিনেশনসহ বাকি সব ইউজারদের তালিকা (meta ফিল্ডে pagination সহ)
+export const getAvailableUsers = asyncWrapper(async (req, res) => {
+  const userId = req.user._id;
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const limit = Math.max(1, Number(req.query.limit) || 12);
+
+  const { users, pagination } = await friendshipService.getAllAvailableUsers({
+    userId,
+    page,
+    limit,
+  });
+
+  return res.status(200).json(
+    new apiResponse(
+      200,
+      users, // সরাসরি ইউজারদের অ্যারে data-তে যাবে
+      "Available users fetched successfully",
+      pagination, // ৪র্থ প্যারামিটার হিসেবে meta-তে pagination যাবে
+    ),
+  );
+});
+
+// ৮. পেজিনেশনসহ স্পেশাল ফ্রেন্ড সাজেশন (meta ফিল্ডে pagination সহ)
+export const getFriendSuggestions = asyncWrapper(async (req, res) => {
+  const userId = req.user._id;
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const limit = Math.max(1, Number(req.query.limit) || 12);
+
+  const { suggestions, pagination } =
+    await friendshipService.getFriendSuggestions({
+      userId,
+      page,
+      limit,
+    });
+
+  return res.status(200).json(
+    new apiResponse(
+      200,
+      suggestions, // সরাসরি সাজেশন অ্যারে data-তে যাবে
+      "Friend suggestions fetched successfully",
+      pagination, // ৪র্থ প্যারামিটার হিসেবে meta-তে pagination যাবে
+    ),
+  );
+});
