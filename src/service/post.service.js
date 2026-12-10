@@ -11,6 +11,7 @@ class PostService {
   //files = []
   async createPost({ author, content, files = [], privacy }) {
     const cleanContent = content?.trim() || "";
+
     // ১. প্রাথমিক চেক: লেখা বা ফাইল কোনোটিই না থাকলে এরর থ্রো করবে
     if (!cleanContent && files.length === 0) {
       throw new AppError(
@@ -18,7 +19,7 @@ class PostService {
         400,
       );
     }
-    // <-- ৪. নতুন যুক্ত করুন: সব ফাইল প্যারালালি Cloudinary-তে আপলোড করে [{ url, type }] তৈরি করা
+    // <-- ৪.সব ফাইল প্যারালালি Cloudinary-তে আপলোড করে [{ url, type }] তৈরি করা
     const media = [];
     if (files.length > 0) {
       const uploadResults = await Promise.all(

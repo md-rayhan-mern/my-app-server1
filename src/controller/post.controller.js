@@ -5,6 +5,8 @@ import { postService } from "../service/post.service.js";
 export const createPost = asyncWrapper(async (req, res) => {
   const { content, privacy } = req.body;
   const files = req.files || [];
+  console.log(files);
+
   const author = req.user._id;
   const post = await postService.createPost({
     author,
