@@ -9,6 +9,7 @@ import {
   getFriendList,
   getAvailableUsers,
   getFriendSuggestions,
+  searchUsers,
 } from "../controller/friendship.controller.js";
 
 const router = express.Router();
@@ -19,6 +20,7 @@ router.use(verifyJWT);
 router.get("/", getFriendList); // GET /api/friends?status=accepted বা ?status=pending
 router.get("/available-users", getAvailableUsers); // GET /api/v1/friends/available-users
 router.get("/suggestions", getFriendSuggestions); // GET /api/v1/friends/suggestions
+router.get("/search", searchUsers); // GET /api/v1/friends/search?q=...&filter=...
 router.post("/request/:recipientId", sendFriendRequest); // POST /api/friends/request/:recipientId
 router.patch("/accept/:requesterId", acceptFriendRequest); // PATCH /api/friends/accept/:requesterId
 router.delete("/remove/:targetUserId", removeFriendship); // DELETE /api/friends/remove/:targetUserId (Cancel/Reject/Unfriend)

@@ -135,3 +135,29 @@ export const getFriendSuggestions = asyncWrapper(async (req, res) => {
     ),
   );
 });
+
+// ৯. ফিল্টারসহ (all, friends, non_friends) নাম বা ইমেইল দিয়ে ইউজার সার্চ করা
+export const searchUsers = asyncWrapper(async (req, res) => {
+  const userId = req.user._id;
+  const query = req.query.q || "";
+  const filter = req.query.filter || "all"; // 'all', 'friends', অথবা 'non_friends'
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const limit = Math.max(1, Number(req.query.limit) || 12);
+
+  const { users, pagination } = await friendshipService.searchUsers({
+    userId,
+    query,
+    filter,
+    page,
+    limit,
+  });
+
+  return res.status(200).json(
+    new apiResponse(
+      200,
+      users, // সরাসরি ইউজারদের অ্যারে data-তে যাবে
+      "Users fetched successfully",
+      pagination, // ৪র্থ প্যারামিটার হিসেবে meta-তে pagination যাবে
+    ),
+  );
+});

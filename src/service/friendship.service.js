@@ -478,6 +478,104 @@ class FriendshipService {
       },
     };
   }
+
+  // ৯. ফিল্টারসহ (all, friends, non_friends) নাম বা ইমেইল দিয়ে ইউজার সার্চ করা
+  async searchUsers({ userId, query, filter = "all", page = 1, limit = 12 }) {
+    const cleanQuery = query?.trim();
+    if (!cleanQuery) {
+      return {
+        users: [],
+        pagination: { total: 0, page, limit, totalPages: 0, hasMore: false },
+      };
+    }
+
+    const currentUserId = new mongoose.Types.ObjectId(userId);
+    const skip = (page - 1) * limit;
+
+    // ১. বর্তমান ইউজারের সব সম্পর্ক (blocked, accepted, pending) একসাথে আনা
+    const allRelations = await Friendship.find({
+      $or: [{ requester: currentUserId }, { recipient: currentUserId }],
+    }).lean();
+
+    const blockedIds = [];
+    const acceptedFriendIds = [];
+    const relationMap = new Map();
+
+    allRelations.forEach((rel) => {
+      const isRequester = rel.requester.equals(currentUserId);
+      const otherUserId = isRequester ? rel.recipient : rel.requester;
+      const otherUserIdStr = otherUserId.toString();
+
+      if (rel.status === "blocked") {
+        blockedIds.push(otherUserId);
+      } else if (rel.status === "accepted") {
+        acceptedFriendIds.push(otherUserId);
+        relationMap.set(otherUserIdStr, {
+          friendshipStatus: "friends",
+          friendshipId: rel._id,
+        });
+      } else if (rel.status === "pending") {
+        relationMap.set(otherUserIdStr, {
+          friendshipStatus: isRequester ? "request_sent" : "request_received",
+          friendshipId: rel._id,
+        });
+      }
+    });
+
+    // ২. ফিল্টার অনুযায়ী আইডি শর্ত (Condition) তৈরি করা
+    let idCondition = { $nin: [currentUserId, ...blockedIds] }; // ডিফল্ট: নিজেকে ও ব্লকড ইউজার বাদ
+
+    if (filter === "friends") {
+      // শুধুমাত্র যারা অলরেডি ফ্রেন্ড তাদের মধ্যেই খুঁজবে
+      idCondition = { $in: acceptedFriendIds };
+    } else if (filter === "non_friends") {
+      // নিজেকে, ব্লকড ইউজারদের এবং অলরেডি ফ্রেন্ডদের বাদ দিয়ে বাকিদের খুঁজবে
+      idCondition = {
+        $nin: [currentUserId, ...blockedIds, ...acceptedFriendIds],
+      };
+    }
+
+    // ৩. মূল সার্চ ফিল্টার
+    const searchFilter = {
+      _id: idCondition,
+      $or: [
+        { name: { $regex: cleanQuery, $options: "i" } },
+        { email: { $regex: cleanQuery, $options: "i" } },
+      ],
+    };
+
+    // ৪. ইউজার খুঁজে বের করা ও পেজিনেশন গণনা
+    const [users, totalUsers] = await Promise.all([
+      User.find(searchFilter)
+        .select("name email profilePic address friendsCount")
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      User.countDocuments(searchFilter),
+    ]);
+
+    // ৫. প্রতিটি ইউজারের সাথে তার ফ্রেন্ডশিপ স্ট্যাটাস যুক্ত করা
+    const formattedUsers = users.map((user) => {
+      const relationInfo = relationMap.get(user._id.toString()) || {
+        friendshipStatus: "none",
+        friendshipId: null,
+      };
+      return { ...user, ...relationInfo };
+    });
+
+    const totalPages = Math.ceil(totalUsers / limit);
+
+    return {
+      users: formattedUsers,
+      pagination: {
+        total: totalUsers,
+        page,
+        limit,
+        totalPages,
+        hasMore: page < totalPages,
+      },
+    };
+  }
 }
 
 export const friendshipService = new FriendshipService();
