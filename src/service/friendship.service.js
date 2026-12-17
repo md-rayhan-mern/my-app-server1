@@ -6,21 +6,18 @@ import { AppError } from "../utils/customAppError/customAppError.js";
 import { getIo, getReceiverSocketId } from "../config/socket/socket.js";
 
 class FriendshipService {
-  // ১. ফ্রেন্ড রিকোয়েস্ট পাঠানো (Send Request)
+  // 1. Sending a friend request
   async sendFriendRequest({ requesterId, recipientId }) {
     if (requesterId.toString() === recipientId.toString()) {
-      throw new AppError(
-        "আপনি নিজেকে ফ্রেন্ড রিকোয়েস্ট পাঠাতে পারবেন না।",
-        400,
-      );
+      throw new AppError("You cannot send a friend request to yourself.", 400);
     }
 
     const recipientUser = await User.findById(recipientId);
     if (!recipientUser) {
-      throw new AppError("ইউজার খুঁজে পাওয়া যায়নি।", 404);
+      throw new AppError("User not found.", 404);
     }
 
-    // আগে থেকে কোনো সম্পর্ক (pending, accepted, বা blocked) আছে কিনা চেক করা
+    // Checking whether any relationship (pending, accepted, or blocked) already exists
     const existingRelation = await Friendship.findOne({
       $or: [
         { requester: requesterId, recipient: recipientId },
@@ -30,16 +27,16 @@ class FriendshipService {
 
     if (existingRelation) {
       if (existingRelation.status === "accepted") {
-        throw new AppError("আপনারা ইতিমধ্যেই বন্ধু।", 400);
+        throw new AppError("You are already friends.", 400);
       }
       if (existingRelation.status === "pending") {
-        throw new AppError(
-          "ইতিমধ্যেই একটি ফ্রেন্ড রিকোয়েস্ট পেন্ডিং আছে।",
-          400,
-        );
+        throw new AppError("There is already a pending friend request.", 400);
       }
       if (existingRelation.status === "blocked") {
-        throw new AppError("এই ইউজারকে রিকোয়েস্ট পাঠানো সম্ভব নয়।", 403);
+        throw new AppError(
+          "It is not possible to send a request to this user.",
+          403,
+        );
       }
     }
 
@@ -47,7 +44,7 @@ class FriendshipService {
     session.startTransaction();
 
     try {
-      // যদি আগে rejected হয়ে থাকে তবে আপডেট করবে, নাহলে নতুন তৈরি করবে
+      // If it has been rejected previously, update it; otherwise, create a new one.
       let friendship;
       if (existingRelation && existingRelation.status === "rejected") {
         existingRelation.requester = requesterId;
@@ -68,7 +65,7 @@ class FriendshipService {
         friendship = newFriendship;
       }
 
-      // নোটিফিকেশন তৈরি
+      // Create notification
       const [createdNotification] = await Notification.create(
         [
           {
@@ -82,7 +79,7 @@ class FriendshipService {
 
       await session.commitTransaction();
 
-      // রিসিভার অনলাইনে থাকলে রিয়েল-টাইম নোটিফিকেশন পাঠানো
+      // Sending real-time notifications when the receiver is online
       const receiverSocketId = getReceiverSocketId(recipientId);
       if (receiverSocketId) {
         const senderInfo = await User.findById(requesterId)
@@ -105,7 +102,7 @@ class FriendshipService {
     }
   }
 
-  // ২. ফ্রেন্ড রিকোয়েস্ট অ্যাক্সেপ্ট করা (Accept Request)
+  // 2. Accept friend Request
   async acceptFriendRequest({ userId, requesterId }) {
     const session = await mongoose.startSession();
     session.startTransaction();
@@ -124,14 +121,14 @@ class FriendshipService {
       friendship.status = "accepted";
       await friendship.save({ session });
 
-      // উভয় ইউজারের friendsCount ১ করে বাড়ানো
+      // Increment the `friendsCount` for both users by 1.
       await User.updateMany(
         { _id: { $in: [userId, requesterId] } },
         { $inc: { friendsCount: 1 } },
         { session },
       );
 
-      // রিকোয়েস্টদাতার কাছে অ্যাক্সেপ্ট নোটিফিকেশন তৈরি
+      // Generate an acceptance notification for the requester
       const [createdNotification] = await Notification.create(
         [
           {
@@ -145,7 +142,7 @@ class FriendshipService {
 
       await session.commitTransaction();
 
-      // রিকোয়েস্টদাতা অনলাইনে থাকলে রিয়েল-টাইম নোটিফিকেশন পাঠানো
+      // Sending real-time notifications if the requester is online
       const receiverSocketId = getReceiverSocketId(requesterId);
       if (receiverSocketId) {
         const senderInfo = await User.findById(userId)
@@ -168,7 +165,7 @@ class FriendshipService {
     }
   }
 
-  // ৩. রিকোয়েস্ট ক্যানসেল, রিজেক্ট বা আনফ্রেন্ড করা (Remove / Cancel / Unfriend)
+  // 3. Remove / Cancel / Unfriend request
   async removeFriendship({ userId, targetUserId }) {
     const session = await mongoose.startSession();
     session.startTransaction();
@@ -183,14 +180,14 @@ class FriendshipService {
       }).session(session);
 
       if (!friendship) {
-        throw new AppError("কোনো ফ্রেন্ডশিপ বা রিকোয়েস্ট পাওয়া যায়নি।", 404);
+        throw new AppError("No friend requests received.", 404);
       }
 
       const wasAccepted = friendship.status === "accepted";
 
       await Friendship.deleteOne({ _id: friendship._id }).session(session);
 
-      // যদি আগে থেকে ফ্রেন্ড হয়ে থাকে (unfriend), তবে উভয়ের friendsCount ১ কমানো
+      // If they were already friends, decrease the `friendsCount` for both by 1.
       if (wasAccepted) {
         await User.updateMany(
           { _id: { $in: [userId, targetUserId] } },
@@ -202,8 +199,8 @@ class FriendshipService {
       await session.commitTransaction();
       return {
         message: wasAccepted
-          ? "আনফ্রেন্ড করা হয়েছে।"
-          : "রিকোয়েস্ট বাতিল করা হয়েছে।",
+          ? "You have been unfriended."
+          : "The request has been cancelled.",
       };
     } catch (error) {
       await session.abortTransaction();
@@ -213,10 +210,10 @@ class FriendshipService {
     }
   }
 
-  // ৪. ইউজারকে ব্লক করা (Block User)
+  // 4. Block User
   async blockUser({ userId, targetUserId }) {
     if (userId.toString() === targetUserId.toString()) {
-      throw new AppError("আপনি নিজেকে ব্লক করতে পারবেন না।", 400);
+      throw new AppError("You cannot block yourself.", 400);
     }
 
     const session = await mongoose.startSession();
@@ -232,12 +229,12 @@ class FriendshipService {
 
       if (existingRelation) {
         if (existingRelation.status === "blocked") {
-          throw new AppError("এই ইউজার ইতিমধ্যেই ব্লক করা আছে।", 400);
+          throw new AppError("This user is already blocked.", 400);
         }
 
         const wasAccepted = existingRelation.status === "accepted";
 
-        // যে ব্লক করছে সে requester হিসেবে সেভ হবে (যাতে পরে শুধু সেই আনব্লক করতে পারে)
+        // The person who initiates the block will be saved as the 'requester' (so that, later, only they can unblock).
         existingRelation.requester = userId;
         existingRelation.recipient = targetUserId;
         existingRelation.status = "blocked";
@@ -264,7 +261,7 @@ class FriendshipService {
       }
 
       await session.commitTransaction();
-      return { message: "ইউজারকে ব্লক করা হয়েছে।" };
+      return { message: "The user has been blocked." };
     } catch (error) {
       await session.abortTransaction();
       throw error;
@@ -273,28 +270,28 @@ class FriendshipService {
     }
   }
 
-  // ৫. ইউজারকে আনব্লক করা (Unblock User)
+  // 5. Unblock User
   async unblockUser({ userId, targetUserId }) {
     const deleted = await Friendship.findOneAndDelete({
-      requester: userId, // শুধুমাত্র যিনি ব্লক করেছেন তিনিই আনব্লক করতে পারবেন
+      requester: userId, // Only the person who blocked can unblock.
       recipient: targetUserId,
       status: "blocked",
     });
 
     if (!deleted) {
-      throw new AppError("ব্লক লিস্টে এই ইউজারকে পাওয়া যায়নি।", 404);
+      throw new AppError("This user was not found in the block list.", 404);
     }
 
-    return { message: "ইউজারকে আনব্লক করা হয়েছে।" };
+    return { message: "The user has been unblocked." };
   }
 
-  // ৬. ফ্রেন্ড লিস্ট ও পেন্ডিং রিকোয়েস্ট লিস্ট দেখা (Aggregation দিয়ে)
+  // 6. Viewing the friend list and pending request list (using aggregation)
   async getFriendList({ userId, status = "accepted" }) {
     const userObjectId = new mongoose.Types.ObjectId(userId);
 
     const matchStage =
       status === "pending"
-        ? { recipient: userObjectId, status: "pending" } // আমার কাছে আসা রিকোয়েস্ট
+        ? { recipient: userObjectId, status: "pending" } // Requests I have received
         : {
             $or: [{ requester: userObjectId }, { recipient: userObjectId }],
             status: "accepted",
@@ -334,12 +331,12 @@ class FriendshipService {
       },
     ]);
   }
-  // ৭. পেজিনেশনসহ বাকি সব ইউজারদের তালিকা (নতুন রিকোয়েস্ট পাঠানোর জন্য)
+  // 7. List of all other users, with pagination (for sending new requests)
   async getAllAvailableUsers({ userId, page = 1, limit = 12 }) {
     const userObjectId = new mongoose.Types.ObjectId(userId);
     const skip = (page - 1) * limit;
 
-    // যাদের সাথে ইতিমধ্যে accepted, pending, বা blocked সম্পর্ক আছে তাদের বের করা
+    // Identifying those with whom an 'accepted', 'pending', or 'blocked' relationship already exists
     const existingRelations = await Friendship.find({
       $or: [{ requester: userObjectId }, { recipient: userObjectId }],
       status: { $in: ["accepted", "pending", "blocked"] },
@@ -356,7 +353,7 @@ class FriendshipService {
 
     const filter = { _id: { $nin: excludedIds } };
 
-    // প্যারালালি ইউজার লিস্ট এবং মোট সংখ্যা বের করা
+    // Extracting the user list and total count in parallel
     const [users, totalUsers] = await Promise.all([
       User.find(filter)
         .select("name email profilePic address")
@@ -381,7 +378,7 @@ class FriendshipService {
     };
   }
 
-  // ৮. পেজিনেশনসহ স্পেশাল সাজেশন (মিউচুয়াল ফ্রেন্ড বা একই ঠিকানার ইউজার)
+  // 8. Special suggestions with pagination (mutual friends or users with the same address)
   async getFriendSuggestions({ userId, page = 1, limit = 12 }) {
     const userObjectId = new mongoose.Types.ObjectId(userId);
     const skip = (page - 1) * limit;
@@ -479,7 +476,7 @@ class FriendshipService {
     };
   }
 
-  // ৯. ফিল্টারসহ (all, friends, non_friends) নাম বা ইমেইল দিয়ে ইউজার সার্চ করা
+  // 9. Searching for users by name or email, with filters (all, friends, non_friends)
   async searchUsers({ userId, query, filter = "all", page = 1, limit = 12 }) {
     const cleanQuery = query?.trim();
     if (!cleanQuery) {
@@ -492,7 +489,7 @@ class FriendshipService {
     const currentUserId = new mongoose.Types.ObjectId(userId);
     const skip = (page - 1) * limit;
 
-    // ১. বর্তমান ইউজারের সব সম্পর্ক (blocked, accepted, pending) একসাথে আনা
+    // 1. Retrieve all relationships (blocked, accepted, pending) for the current user at once
     const allRelations = await Friendship.find({
       $or: [{ requester: currentUserId }, { recipient: currentUserId }],
     }).lean();
@@ -522,20 +519,20 @@ class FriendshipService {
       }
     });
 
-    // ২. ফিল্টার অনুযায়ী আইডি শর্ত (Condition) তৈরি করা
-    let idCondition = { $nin: [currentUserId, ...blockedIds] }; // ডিফল্ট: নিজেকে ও ব্লকড ইউজার বাদ
+    // 2. Creating ID conditions based on filters
+    let idCondition = { $nin: [currentUserId, ...blockedIds] }; // Default: Excluding yourself and blocked users
 
     if (filter === "friends") {
-      // শুধুমাত্র যারা অলরেডি ফ্রেন্ড তাদের মধ্যেই খুঁজবে
+      // It will search only among those who are already friends.
       idCondition = { $in: acceptedFriendIds };
     } else if (filter === "non_friends") {
-      // নিজেকে, ব্লকড ইউজারদের এবং অলরেডি ফ্রেন্ডদের বাদ দিয়ে বাকিদের খুঁজবে
+      // It will search for everyone else, excluding yourself, blocked users, and those who are already your friends.
       idCondition = {
         $nin: [currentUserId, ...blockedIds, ...acceptedFriendIds],
       };
     }
 
-    // ৩. মূল সার্চ ফিল্টার
+    // 3. Main search filters
     const searchFilter = {
       _id: idCondition,
       $or: [
@@ -544,7 +541,7 @@ class FriendshipService {
       ],
     };
 
-    // ৪. ইউজার খুঁজে বের করা ও পেজিনেশন গণনা
+    // 4. Finding users and calculating pagination
     const [users, totalUsers] = await Promise.all([
       User.find(searchFilter)
         .select("name email profilePic address friendsCount")
@@ -554,7 +551,7 @@ class FriendshipService {
       User.countDocuments(searchFilter),
     ]);
 
-    // ৫. প্রতিটি ইউজারের সাথে তার ফ্রেন্ডশিপ স্ট্যাটাস যুক্ত করা
+    // 5. Adding the friendship status for each user
     const formattedUsers = users.map((user) => {
       const relationInfo = relationMap.get(user._id.toString()) || {
         friendshipStatus: "none",

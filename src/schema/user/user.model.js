@@ -56,7 +56,7 @@ const userSchema = new mongoose.Schema(
       maxlength: 250,
       default: "",
     },
-    // নতুন যোগ করা এড্রেস অংশ
+    // address
     address: {
       addressType: {
         type: String,

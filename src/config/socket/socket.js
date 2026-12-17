@@ -26,7 +26,7 @@ export const initSocket = (httpServer) => {
           break;
         }
       }
-      console.log("🔴 ইউজার ডিসকানেক্ট হয়েছে:", socket.id);
+      console.log("🔴 User disconnected:", socket.id);
     });
   });
   return io;
