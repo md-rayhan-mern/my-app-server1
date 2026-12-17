@@ -37,7 +37,6 @@ const userSchema = new mongoose.Schema(
     },
     profilePic: {
       type: String,
-      default: "https://placeholder.com",
     },
     coverPhoto: {
       type: String,
