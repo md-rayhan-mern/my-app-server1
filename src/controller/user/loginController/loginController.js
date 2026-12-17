@@ -7,10 +7,13 @@ import {
 } from "../../../service/user/loginService/loginService.js";
 import { User } from "../../../schema/user/user.model.js";
 // ১. কুকির নিরাপত্তা সেটিংস
+const isProduction =
+  process.env.NODE_ENV === "production" || Boolean(process.env.RENDER);
+
 const cookieOptions = {
   httpOnly: true,
-  secure: process.env.NODE_ENV === "production", // লাইভ সার্ভারে (HTTPS) true হবে, লোকালহোস্টে false
-  sameSite: process.env.NODE_ENV === "production" ? "none" : "lax", // ক্রস-অরিজিন ও CSRF সুরক্ষা
+  secure: isProduction, // লাইভ সার্ভারে (HTTPS) true হবে, লোকালহোস্টে false
+  sameSite: isProduction ? "none" : "lax", // ক্রস-অরিজিন ও CSRF সুরক্ষা
   maxAge: 7 * 24 * 60 * 60 * 1000, // ৭ দিন মেয়াদ (মিলিসেকেন্ডে)
 };
 export const loginController = asyncWrapper(async (req, res, next) => {
@@ -70,8 +73,8 @@ export const logoutController = asyncWrapper(async (req, res, next) => {
     .status(200)
     .clearCookie("refreshToken", {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+      secure: isProduction,
+      sameSite: isProduction ? "none" : "lax",
     })
     .json(new apiResponse(200, null, "Logout successful test"));
 });
