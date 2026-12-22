@@ -75,20 +75,30 @@ export const unblockUser = asyncWrapper(async (req, res) => {
 
   return res.status(200).json(new apiResponse(200, null, result.message));
 });
-
 // ৬. ফ্রেন্ড লিস্ট বা পেন্ডিং রিকোয়েস্ট লিস্ট দেখা
 export const getFriendList = asyncWrapper(async (req, res) => {
   const userId = req.user._id;
   const { status } = req.query; // ?status=pending অথবা ?status=accepted
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const limit = Math.max(1, Number(req.query.limit) || 12);
 
-  const friends = await friendshipService.getFriendList({
+  const { friends, pagination } = await friendshipService.getFriendList({
     userId,
     status: status || "accepted",
+    page,
+    limit,
   });
 
   return res
     .status(200)
-    .json(new apiResponse(200, friends, "Friend list fetched successfully"));
+    .json(
+      new apiResponse(
+        200,
+        friends,
+        "Friend list fetched successfully",
+        pagination,
+      ),
+    );
 });
 
 // ৭. পেজিনেশনসহ বাকি সব ইউজারদের তালিকা (meta ফিল্ডে pagination সহ)

@@ -284,11 +284,94 @@ class FriendshipService {
 
     return { message: "The user has been unblocked." };
   }
+  // [HELPER] Batching & Set Intersection পদ্ধতিতে mutualFriendsCount বের করা
+  async attachMutualFriendsCount(
+    currentUserId,
+    targetUsers,
+    isNestedFriend = false,
+  ) {
+    if (!targetUsers || targetUsers.length === 0) return targetUsers;
 
+    const viewerObjectId = new mongoose.Types.ObjectId(currentUserId);
+
+    // ১. আপনার সব accepted বন্ধুদের ID বের করা
+    const viewerFriendships = await Friendship.find({
+      $or: [{ requester: viewerObjectId }, { recipient: viewerObjectId }],
+      status: "accepted",
+    })
+      .select("requester recipient")
+      .lean();
+
+    const viewerFriendIds = new Set(
+      viewerFriendships.map((f) =>
+        f.requester.equals(viewerObjectId)
+          ? f.recipient.toString()
+          : f.requester.toString(),
+      ),
+    );
+
+    if (viewerFriendIds.size === 0) {
+      return targetUsers.map((item) =>
+        isNestedFriend
+          ? { ...item, friend: { ...item.friend, mutualFriendsCount: 0 } }
+          : { ...item, mutualFriendsCount: 0 },
+      );
+    }
+
+    // ২. টার্গেট ইউজারদের ID ও আপনার বন্ধুদের ID দিয়ে কমন সম্পর্ক খোঁজা
+    const targetIds = targetUsers.map((item) =>
+      isNestedFriend ? item.friend._id : item._id,
+    );
+    const viewerFriendObjectIds = Array.from(viewerFriendIds).map(
+      (id) => new mongoose.Types.ObjectId(id),
+    );
+
+    const mutualLinks = await Friendship.find({
+      status: "accepted",
+      $or: [
+        {
+          requester: { $in: targetIds },
+          recipient: { $in: viewerFriendObjectIds },
+        },
+        {
+          recipient: { $in: targetIds },
+          requester: { $in: viewerFriendObjectIds },
+        },
+      ],
+    })
+      .select("requester recipient")
+      .lean();
+
+    // ৩. প্রতিজনের কমন বন্ধু গণনা করা
+    const mutualCountMap = new Map();
+    const targetIdSet = new Set(targetIds.map((id) => id.toString()));
+
+    mutualLinks.forEach((link) => {
+      const reqStr = link.requester.toString();
+      const recStr = link.recipient.toString();
+
+      if (targetIdSet.has(reqStr) && viewerFriendIds.has(recStr)) {
+        mutualCountMap.set(reqStr, (mutualCountMap.get(reqStr) || 0) + 1);
+      }
+      if (targetIdSet.has(recStr) && viewerFriendIds.has(reqStr)) {
+        mutualCountMap.set(recStr, (mutualCountMap.get(recStr) || 0) + 1);
+      }
+    });
+
+    // ৪. স্কিমা ছাড়াই ডাইনামিকভাবে mutualFriendsCount জুড়ে দেওয়া
+    return targetUsers.map((item) => {
+      const idStr = (isNestedFriend ? item.friend._id : item._id).toString();
+      const count = mutualCountMap.get(idStr) || 0;
+
+      return isNestedFriend
+        ? { ...item, friend: { ...item.friend, mutualFriendsCount: count } }
+        : { ...item, mutualFriendsCount: count };
+    });
+  }
   // 6. Viewing the friend list and pending request list (using aggregation)
-  async getFriendList({ userId, status = "accepted" }) {
+  async getFriendList({ userId, status = "accepted", page = 1, limit = 12 }) {
     const userObjectId = new mongoose.Types.ObjectId(userId);
-
+    const skip = (page - 1) * limit;
     const matchStage =
       status === "pending"
         ? { recipient: userObjectId, status: "pending" } // Requests I have received
@@ -296,40 +379,66 @@ class FriendshipService {
             $or: [{ requester: userObjectId }, { recipient: userObjectId }],
             status: "accepted",
           };
+    // ডেটা এবং মোট সংখ্যা প্যারালালভাবে বের করা হচ্ছে
 
-    return await Friendship.aggregate([
-      { $match: matchStage },
-      { $sort: { updatedAt: -1 } },
-      {
-        $addFields: {
-          friendId: {
-            $cond: {
-              if: { $eq: ["$requester", userObjectId] },
-              then: "$recipient",
-              else: "$requester",
+    const [friends, totalFriends] = await Promise.all([
+      Friendship.aggregate([
+        { $match: matchStage },
+        { $sort: { updatedAt: -1 } },
+        { $skip: skip },
+        { $limit: limit },
+        {
+          $addFields: {
+            friendId: {
+              $cond: {
+                if: { $eq: ["$requester", userObjectId] },
+                then: "$recipient",
+                else: "$requester",
+              },
             },
           },
         },
-      },
-      {
-        $lookup: {
-          from: "users",
-          localField: "friendId",
-          foreignField: "_id",
-          as: "friendDetails",
-          pipeline: [{ $project: { name: 1, email: 1, profilePic: 1 } }],
+        {
+          $lookup: {
+            from: "users",
+            localField: "friendId",
+            foreignField: "_id",
+            as: "friendDetails",
+            pipeline: [
+              {
+                $project: { name: 1, email: 1, profilePic: 1, friendsCount: 1 },
+              },
+            ],
+          },
         },
-      },
-      { $unwind: "$friendDetails" },
-      {
-        $project: {
-          _id: 1,
-          status: 1,
-          createdAt: 1,
-          friend: "$friendDetails",
+        { $unwind: "$friendDetails" },
+        {
+          $project: {
+            _id: 1,
+            status: 1,
+            createdAt: 1,
+            friend: "$friendDetails",
+          },
         },
-      },
+      ]),
+      Friendship.countDocuments(matchStage),
     ]);
+    const totalPages = Math.ceil(totalFriends / limit);
+    const friendsWithMutual = await this.attachMutualFriendsCount(
+      userId,
+      friends,
+      true,
+    );
+    return {
+      friends: friendsWithMutual,
+      pagination: {
+        total: totalFriends,
+        page,
+        limit,
+        totalPages,
+        hasMore: page < totalPages,
+      },
+    };
   }
   // 7. List of all other users, with pagination (for sending new requests)
   async getAllAvailableUsers({ userId, page = 1, limit = 12 }) {
@@ -356,7 +465,7 @@ class FriendshipService {
     // Extracting the user list and total count in parallel
     const [users, totalUsers] = await Promise.all([
       User.find(filter)
-        .select("name email profilePic address")
+        .select("name email profilePic address friendsCount")
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)
@@ -365,9 +474,9 @@ class FriendshipService {
     ]);
 
     const totalPages = Math.ceil(totalUsers / limit);
-
+    const usersWithMutual = await this.attachMutualFriendsCount(userId, users);
     return {
-      users,
+      users: usersWithMutual,
       pagination: {
         total: totalUsers,
         page,
@@ -454,7 +563,7 @@ class FriendshipService {
 
     const [suggestions, totalSuggestions] = await Promise.all([
       User.find(filter)
-        .select("name email profilePic address")
+        .select("name email profilePic address friendsCount")
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)
@@ -463,9 +572,12 @@ class FriendshipService {
     ]);
 
     const totalPages = Math.ceil(totalSuggestions / limit);
-
-    return {
+    const suggestionsWithMutual = await this.attachMutualFriendsCount(
+      userId,
       suggestions,
+    );
+    return {
+      suggestions: suggestionsWithMutual,
       pagination: {
         total: totalSuggestions,
         page,
@@ -561,9 +673,12 @@ class FriendshipService {
     });
 
     const totalPages = Math.ceil(totalUsers / limit);
-
+    const usersWithMutual = await this.attachMutualFriendsCount(
+      userId,
+      formattedUsers,
+    );
     return {
-      users: formattedUsers,
+      users: usersWithMutual,
       pagination: {
         total: totalUsers,
         page,

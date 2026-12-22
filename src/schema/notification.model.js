@@ -24,6 +24,11 @@ const notificationSchema = new mongoose.Schema(
         "new_post",
       ],
     },
+    reactionType: {
+      type: String,
+      enum: ["like", "love", "haha", "wow", "sad", "angry"],
+      default: null,
+    },
     commentId: { type: mongoose.Schema.Types.ObjectId, default: null },
     postId: {
       type: mongoose.Schema.Types.ObjectId,
