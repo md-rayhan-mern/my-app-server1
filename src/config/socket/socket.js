@@ -1,6 +1,7 @@
 import { Server } from "socket.io";
 import { corsOptions } from "../cors/corsOptions.js";
 import { AppError } from "../../utils/customAppError/customAppError.js";
+import { SOCKET_EVENTS } from "../../constants/socialConstants.js";
 
 let io;
 // অনলাইন ইউজারদের userId এবং socketId ম্যাপ করে রাখার জন্য
@@ -11,7 +12,7 @@ export const initSocket = (httpServer) => {
   io.on("connection", (socket) => {
     console.log("🟢 User connected:", socket.id);
     // ফ্রন্টেন্ড থেকে ইউজার লগইন অবস্থায় থাকলে তার userId পাঠাবে
-    socket.on("register_user", (userId) => {
+    socket.on(SOCKET_EVENTS.REGISTER_USER, (userId) => {
       if (userId) {
         console.log("User id: ", userId);
 

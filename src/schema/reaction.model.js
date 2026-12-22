@@ -1,4 +1,9 @@
 import mongoose from "mongoose";
+import {
+  REACTION_TARGETS,
+  VALID_REACTION_LIST,
+  REACTION_TYPES,
+} from "../constants/socialConstants.js";
 
 const reactionSchema = new mongoose.Schema(
   {
@@ -15,13 +20,13 @@ const reactionSchema = new mongoose.Schema(
     targetType: {
       type: String,
       required: true,
-      enum: ["Post", "Comment"],
+      enum: Object.values(REACTION_TARGETS),
     },
     type: {
       type: String,
       required: true,
-      enum: ["like", "love", "haha", "wow", "sad", "angry"],
-      default: "like",
+      enum: VALID_REACTION_LIST,
+      default: REACTION_TYPES.LIKE,
     },
   },
   { timestamps: true },

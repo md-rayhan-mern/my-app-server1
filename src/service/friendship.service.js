@@ -4,6 +4,12 @@ import { User } from "../schema/user/user.model.js";
 import { Notification } from "../schema/notification.model.js";
 import { AppError } from "../utils/customAppError/customAppError.js";
 import { getIo, getReceiverSocketId } from "../config/socket/socket.js";
+import {
+  FRIENDSHIP_STATUS,
+  NOTIFICATION_TYPES,
+  SOCKET_EVENTS,
+  SEARCH_FILTERS,
+} from "../constants/socialConstants.js";
 
 class FriendshipService {
   // 1. Sending a friend request
@@ -26,13 +32,13 @@ class FriendshipService {
     });
 
     if (existingRelation) {
-      if (existingRelation.status === "accepted") {
+      if (existingRelation.status === FRIENDSHIP_STATUS.ACCEPTED) {
         throw new AppError("You are already friends.", 400);
       }
-      if (existingRelation.status === "pending") {
+      if (existingRelation.status === FRIENDSHIP_STATUS.PENDING) {
         throw new AppError("There is already a pending friend request.", 400);
       }
-      if (existingRelation.status === "blocked") {
+      if (existingRelation.status === FRIENDSHIP_STATUS.BLOCKED) {
         throw new AppError(
           "It is not possible to send a request to this user.",
           403,
@@ -46,10 +52,13 @@ class FriendshipService {
     try {
       // If it has been rejected previously, update it; otherwise, create a new one.
       let friendship;
-      if (existingRelation && existingRelation.status === "rejected") {
+      if (
+        existingRelation &&
+        existingRelation.status === FRIENDSHIP_STATUS.REJECTED
+      ) {
         existingRelation.requester = requesterId;
         existingRelation.recipient = recipientId;
-        existingRelation.status = "pending";
+        existingRelation.status = FRIENDSHIP_STATUS.PENDING;
         friendship = await existingRelation.save({ session });
       } else {
         const [newFriendship] = await Friendship.create(
@@ -57,7 +66,7 @@ class FriendshipService {
             {
               requester: requesterId,
               recipient: recipientId,
-              status: "pending",
+              status: FRIENDSHIP_STATUS.PENDING,
             },
           ],
           { session },
@@ -71,7 +80,7 @@ class FriendshipService {
           {
             recipient: recipientId,
             sender: requesterId,
-            type: "friend_request",
+            type: NOTIFICATION_TYPES.FRIEND_REQUEST,
           },
         ],
         { session },
@@ -87,7 +96,7 @@ class FriendshipService {
           .lean();
 
         const io = getIo();
-        io.to(receiverSocketId).emit("new_notification", {
+        io.to(receiverSocketId).emit(SOCKET_EVENTS.NEW_NOTIFICATION, {
           ...createdNotification.toObject(),
           sender: senderInfo,
         });
@@ -111,14 +120,14 @@ class FriendshipService {
       const friendship = await Friendship.findOne({
         requester: requesterId,
         recipient: userId,
-        status: "pending",
+        status: FRIENDSHIP_STATUS.PENDING,
       }).session(session);
 
       if (!friendship) {
         throw new AppError("No pending friend requests found.", 404);
       }
 
-      friendship.status = "accepted";
+      friendship.status = FRIENDSHIP_STATUS.ACCEPTED;
       await friendship.save({ session });
 
       // Increment the `friendsCount` for both users by 1.
@@ -134,7 +143,7 @@ class FriendshipService {
           {
             recipient: requesterId,
             sender: userId,
-            type: "friend_accept",
+            type: NOTIFICATION_TYPES.FRIEND_ACCEPT,
           },
         ],
         { session },
@@ -150,7 +159,7 @@ class FriendshipService {
           .lean();
 
         const io = getIo();
-        io.to(receiverSocketId).emit("new_notification", {
+        io.to(receiverSocketId).emit(SOCKET_EVENTS.NEW_NOTIFICATION, {
           ...createdNotification.toObject(),
           sender: senderInfo,
         });
@@ -176,14 +185,16 @@ class FriendshipService {
           { requester: userId, recipient: targetUserId },
           { requester: targetUserId, recipient: userId },
         ],
-        status: { $in: ["pending", "accepted"] },
+        status: {
+          $in: [FRIENDSHIP_STATUS.PENDING, FRIENDSHIP_STATUS.ACCEPTED],
+        },
       }).session(session);
 
       if (!friendship) {
         throw new AppError("No friend requests received.", 404);
       }
 
-      const wasAccepted = friendship.status === "accepted";
+      const wasAccepted = friendship.status === FRIENDSHIP_STATUS.ACCEPTED;
 
       await Friendship.deleteOne({ _id: friendship._id }).session(session);
 
@@ -228,16 +239,17 @@ class FriendshipService {
       }).session(session);
 
       if (existingRelation) {
-        if (existingRelation.status === "blocked") {
+        if (existingRelation.status === FRIENDSHIP_STATUS.BLOCKED) {
           throw new AppError("This user is already blocked.", 400);
         }
 
-        const wasAccepted = existingRelation.status === "accepted";
+        const wasAccepted =
+          existingRelation.status === FRIENDSHIP_STATUS.ACCEPTED;
 
         // The person who initiates the block will be saved as the 'requester' (so that, later, only they can unblock).
         existingRelation.requester = userId;
         existingRelation.recipient = targetUserId;
-        existingRelation.status = "blocked";
+        existingRelation.status = FRIENDSHIP_STATUS.BLOCKED;
         await existingRelation.save({ session });
 
         if (wasAccepted) {
@@ -253,7 +265,7 @@ class FriendshipService {
             {
               requester: userId,
               recipient: targetUserId,
-              status: "blocked",
+              status: FRIENDSHIP_STATUS.BLOCKED,
             },
           ],
           { session },
@@ -275,7 +287,7 @@ class FriendshipService {
     const deleted = await Friendship.findOneAndDelete({
       requester: userId, // Only the person who blocked can unblock.
       recipient: targetUserId,
-      status: "blocked",
+      status: FRIENDSHIP_STATUS.BLOCKED,
     });
 
     if (!deleted) {
@@ -297,7 +309,7 @@ class FriendshipService {
     // ১. আপনার সব accepted বন্ধুদের ID বের করা
     const viewerFriendships = await Friendship.find({
       $or: [{ requester: viewerObjectId }, { recipient: viewerObjectId }],
-      status: "accepted",
+      status: FRIENDSHIP_STATUS.ACCEPTED,
     })
       .select("requester recipient")
       .lean();
@@ -327,7 +339,7 @@ class FriendshipService {
     );
 
     const mutualLinks = await Friendship.find({
-      status: "accepted",
+      status: FRIENDSHIP_STATUS.ACCEPTED,
       $or: [
         {
           requester: { $in: targetIds },
@@ -369,15 +381,20 @@ class FriendshipService {
     });
   }
   // 6. Viewing the friend list and pending request list (using aggregation)
-  async getFriendList({ userId, status = "accepted", page = 1, limit = 12 }) {
+  async getFriendList({
+    userId,
+    status = FRIENDSHIP_STATUS.ACCEPTED,
+    page = 1,
+    limit = 12,
+  }) {
     const userObjectId = new mongoose.Types.ObjectId(userId);
     const skip = (page - 1) * limit;
     const matchStage =
-      status === "pending"
-        ? { recipient: userObjectId, status: "pending" } // Requests I have received
+      status === FRIENDSHIP_STATUS.PENDING
+        ? { recipient: userObjectId, status: FRIENDSHIP_STATUS.PENDING } // Requests I have received
         : {
             $or: [{ requester: userObjectId }, { recipient: userObjectId }],
-            status: "accepted",
+            status: FRIENDSHIP_STATUS.ACCEPTED,
           };
     // ডেটা এবং মোট সংখ্যা প্যারালালভাবে বের করা হচ্ছে
 
@@ -448,7 +465,13 @@ class FriendshipService {
     // Identifying those with whom an 'accepted', 'pending', or 'blocked' relationship already exists
     const existingRelations = await Friendship.find({
       $or: [{ requester: userObjectId }, { recipient: userObjectId }],
-      status: { $in: ["accepted", "pending", "blocked"] },
+      status: {
+        $in: [
+          FRIENDSHIP_STATUS.ACCEPTED,
+          FRIENDSHIP_STATUS.PENDING,
+          FRIENDSHIP_STATUS.BLOCKED,
+        ],
+      },
     })
       .select("requester recipient")
       .lean();
@@ -509,10 +532,16 @@ class FriendshipService {
         ? rel.recipient
         : rel.requester;
 
-      if (["accepted", "pending", "blocked"].includes(rel.status)) {
+      if (
+        [
+          FRIENDSHIP_STATUS.ACCEPTED,
+          FRIENDSHIP_STATUS.PENDING,
+          FRIENDSHIP_STATUS.BLOCKED,
+        ].includes(rel.status)
+      ) {
         excludedIds.push(otherId);
       }
-      if (rel.status === "accepted") {
+      if (rel.status === FRIENDSHIP_STATUS.ACCEPTED) {
         myFriendIds.push(otherId);
       }
     });
@@ -524,7 +553,7 @@ class FriendshipService {
           { requester: { $in: myFriendIds } },
           { recipient: { $in: myFriendIds } },
         ],
-        status: "accepted",
+        status: FRIENDSHIP_STATUS.ACCEPTED,
       })
         .select("requester recipient")
         .lean();
@@ -589,7 +618,13 @@ class FriendshipService {
   }
 
   // 9. Searching for users by name or email, with filters (all, friends, non_friends)
-  async searchUsers({ userId, query, filter = "all", page = 1, limit = 12 }) {
+  async searchUsers({
+    userId,
+    query,
+    filter = SEARCH_FILTERS.ALL,
+    page = 1,
+    limit = 12,
+  }) {
     const cleanQuery = query?.trim();
     if (!cleanQuery) {
       return {
@@ -615,17 +650,19 @@ class FriendshipService {
       const otherUserId = isRequester ? rel.recipient : rel.requester;
       const otherUserIdStr = otherUserId.toString();
 
-      if (rel.status === "blocked") {
+      if (rel.status === FRIENDSHIP_STATUS.BLOCKED) {
         blockedIds.push(otherUserId);
-      } else if (rel.status === "accepted") {
+      } else if (rel.status === FRIENDSHIP_STATUS.ACCEPTED) {
         acceptedFriendIds.push(otherUserId);
         relationMap.set(otherUserIdStr, {
-          friendshipStatus: "friends",
+          friendshipStatus: FRIENDSHIP_STATUS.FRIENDS,
           friendshipId: rel._id,
         });
-      } else if (rel.status === "pending") {
+      } else if (rel.status === FRIENDSHIP_STATUS.PENDING) {
         relationMap.set(otherUserIdStr, {
-          friendshipStatus: isRequester ? "request_sent" : "request_received",
+          friendshipStatus: isRequester
+            ? FRIENDSHIP_STATUS.REQUEST_SENT
+            : FRIENDSHIP_STATUS.REQUEST_RECEIVED,
           friendshipId: rel._id,
         });
       }
@@ -634,10 +671,10 @@ class FriendshipService {
     // 2. Creating ID conditions based on filters
     let idCondition = { $nin: [currentUserId, ...blockedIds] }; // Default: Excluding yourself and blocked users
 
-    if (filter === "friends") {
+    if (filter === SEARCH_FILTERS.FRIENDS) {
       // It will search only among those who are already friends.
       idCondition = { $in: acceptedFriendIds };
-    } else if (filter === "non_friends") {
+    } else if (filter === SEARCH_FILTERS.NON_FRIENDS) {
       // It will search for everyone else, excluding yourself, blocked users, and those who are already your friends.
       idCondition = {
         $nin: [currentUserId, ...blockedIds, ...acceptedFriendIds],
@@ -666,7 +703,7 @@ class FriendshipService {
     // 5. Adding the friendship status for each user
     const formattedUsers = users.map((user) => {
       const relationInfo = relationMap.get(user._id.toString()) || {
-        friendshipStatus: "none",
+        friendshipStatus: FRIENDSHIP_STATUS.NONE,
         friendshipId: null,
       };
       return { ...user, ...relationInfo };

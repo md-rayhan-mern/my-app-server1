@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { FRIENDSHIP_STATUS } from "../constants/socialConstants.js";
 
 const friendshipSchema = new mongoose.Schema(
   {
@@ -14,8 +15,14 @@ const friendshipSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ["pending", "accepted", "blocked", "rejected", "suggestions"],
-      default: "pending",
+      enum: [
+        FRIENDSHIP_STATUS.PENDING,
+        FRIENDSHIP_STATUS.ACCEPTED,
+        FRIENDSHIP_STATUS.BLOCKED,
+        FRIENDSHIP_STATUS.REJECTED,
+        FRIENDSHIP_STATUS.SUGGESTIONS,
+      ],
+      default: FRIENDSHIP_STATUS.PENDING,
     },
   },
   { timestamps: true },

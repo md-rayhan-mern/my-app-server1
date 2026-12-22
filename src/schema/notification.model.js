@@ -1,4 +1,8 @@
 import mongoose from "mongoose";
+import {
+  NOTIFICATION_TYPES,
+  VALID_REACTION_LIST,
+} from "../constants/socialConstants.js";
 
 const notificationSchema = new mongoose.Schema(
   {
@@ -15,18 +19,11 @@ const notificationSchema = new mongoose.Schema(
     type: {
       type: String,
       required: true,
-      enum: [
-        "like",
-        "comment",
-        "reply",
-        "friend_request",
-        "friend_accept",
-        "new_post",
-      ],
+      enum: Object.values(NOTIFICATION_TYPES),
     },
     reactionType: {
       type: String,
-      enum: ["like", "love", "haha", "wow", "sad", "angry"],
+      enum: VALID_REACTION_LIST,
       default: null,
     },
     commentId: { type: mongoose.Schema.Types.ObjectId, default: null },

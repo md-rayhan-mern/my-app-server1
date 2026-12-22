@@ -1,9 +1,10 @@
 import mongoose from "mongoose";
+import { MEDIA_TYPES, POST_PRIVACY } from "../constants/socialConstants.js";
 
 const mediaSchema = new mongoose.Schema(
   {
     url: { type: String, required: true },
-    type: { type: String, enum: ["image", "video"] },
+    type: { type: String, enum: Object.values(MEDIA_TYPES) },
   },
   { _id: false }, // সাব-ডকুমেন্টের জন্য আলাদা _id দরকার নেই
 );
@@ -26,8 +27,8 @@ const postSchema = new mongoose.Schema(
     media: [mediaSchema],
     privacy: {
       type: String,
-      enum: ["public", "friends", "only_me"],
-      default: "friends",
+      enum: Object.values(POST_PRIVACY),
+      default: POST_PRIVACY.FRIENDS,
     },
     // প্রতিটি রিঅ্যাকশন আলাদাভাবে দেখানোর জন্য আপডেট করা কাউন্টার
     reactionCounts: {
