@@ -23,7 +23,10 @@ const removeLocalFile = async (filePath) => {
     );
   }
 };
-export const uploadOnCloudinary = async (localFilePath) => {
+export const uploadOnCloudinary = async (
+  localFilePath,
+  folder = "social_app_posts",
+) => {
   try {
     if (!localFilePath) return null;
 
@@ -40,7 +43,7 @@ export const uploadOnCloudinary = async (localFilePath) => {
           localFilePath,
           {
             resource_type: "auto",
-            folder: "social_app_posts",
+            folder: folder,
             chunk_size: 6000000, // ৬ MB করে খণ্ড হবে
             timeout: 120000,
           },
@@ -54,7 +57,7 @@ export const uploadOnCloudinary = async (localFilePath) => {
       // সব ছবি এবং ২০ MB-এর নিচের ভিডিওর জন্য দ্রুতগতির upload
       response = await cloudinary.uploader.upload(localFilePath, {
         resource_type: "auto",
-        folder: "social_app_posts",
+        folder: folder,
         timeout: 120000,
       });
     }
@@ -65,5 +68,25 @@ export const uploadOnCloudinary = async (localFilePath) => {
     console.error("Cloudinary Upload Failed:", error.message || error);
     await removeLocalFile(localFilePath);
     return null;
+  }
+};
+// নতুন যুক্ত করা ফাংশন: পুরনো প্রোফাইল বা কভার ফটো Cloudinary থেকে ডিলিট করার জন্য
+export const deleteFromCloudinaryByUrl = async (imageUrl) => {
+  try {
+    if (!imageUrl || !imageUrl.includes("cloudinary.com")) return;
+    // URL থেকে ফোল্ডারসহ public_id বের করা (যেমন: social_app_users/profile_pics/xyz123)
+    const parts = imageUrl.split("/upload/");
+    if (parts.length < 2) return;
+    const pathAfterUpload = parts[1].replace(/^v\d+\//, "");
+    const publicId = pathAfterUpload.substring(
+      0,
+      pathAfterUpload.lastIndexOf("."),
+    );
+    await cloudinary.uploader.destroy(publicId);
+  } catch (error) {
+    console.error(
+      "Cloudinary Delete Warning: পুরনো ফাইল ডিলিট হয়নি -",
+      error.message,
+    );
   }
 };

@@ -6,6 +6,7 @@ import { reactionRouter } from "./reaction.route.js";
 import { commentRouter } from "./comment.route.js";
 import { notificationRouter } from "./notification.route.js";
 import { friendshipRoute } from "./friendship.route.js";
+import { userProfileCoverPicUploadRouter } from "./user/userProfileCoverPicUploadRouter.js";
 
 export const mainRoute = Router();
 const moduleRoutes = [
@@ -16,6 +17,10 @@ const moduleRoutes = [
   {
     path: "/api/v1/",
     router: loginRouter,
+  },
+  {
+    path: "/api/v1/user",
+    router: userProfileCoverPicUploadRouter,
   },
   {
     path: "/api/v1/posts",
