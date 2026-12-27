@@ -19,7 +19,7 @@ const moduleRoutes = [
     router: loginRouter,
   },
   {
-    path: "/api/v1/user",
+    path: "/api/v1/users",
     router: userProfileCoverPicUploadRouter,
   },
   {
