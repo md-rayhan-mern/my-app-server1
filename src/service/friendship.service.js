@@ -296,7 +296,7 @@ class FriendshipService {
 
     return { message: "The user has been unblocked." };
   }
-  // [HELPER] Batching & Set Intersection পদ্ধতিতে mutualFriendsCount বের করা
+  // Batching & Set Intersection পদ্ধতিতে mutualFriendsCount বের করা
   async attachMutualFriendsCount(
     currentUserId,
     targetUsers,
@@ -325,8 +325,15 @@ class FriendshipService {
     if (viewerFriendIds.size === 0) {
       return targetUsers.map((item) =>
         isNestedFriend
-          ? { ...item, friend: { ...item.friend, mutualFriendsCount: 0 } }
-          : { ...item, mutualFriendsCount: 0 },
+          ? {
+              ...item,
+              friend: {
+                ...item.friend,
+                mutualFriendsCount: 0,
+                mutualFriends: [],
+              },
+            }
+          : { ...item, mutualFriendsCount: 0, mutualFriends: [] },
       );
     }
 
@@ -354,8 +361,9 @@ class FriendshipService {
       .select("requester recipient")
       .lean();
 
-    // ৩. প্রতিজনের কমন বন্ধু গণনা করা
-    const mutualCountMap = new Map();
+    // ৩. প্রতিজনের কমন বন্ধুদের ID জমা রাখা
+    const mutualIdsMap = new Map();
+    const allUniqueMutualIds = new Set();
     const targetIdSet = new Set(targetIds.map((id) => id.toString()));
 
     mutualLinks.forEach((link) => {
@@ -363,23 +371,52 @@ class FriendshipService {
       const recStr = link.recipient.toString();
 
       if (targetIdSet.has(reqStr) && viewerFriendIds.has(recStr)) {
-        mutualCountMap.set(reqStr, (mutualCountMap.get(reqStr) || 0) + 1);
+        if (!mutualIdsMap.has(reqStr)) mutualIdsMap.set(reqStr, new Set());
+        mutualIdsMap.get(reqStr).add(recStr);
+        allUniqueMutualIds.add(recStr);
       }
       if (targetIdSet.has(recStr) && viewerFriendIds.has(reqStr)) {
-        mutualCountMap.set(recStr, (mutualCountMap.get(recStr) || 0) + 1);
+        if (!mutualIdsMap.has(recStr)) mutualIdsMap.set(recStr, new Set());
+        mutualIdsMap.get(recStr).add(reqStr);
+        allUniqueMutualIds.add(reqStr);
       }
     });
 
-    // ৪. স্কিমা ছাড়াই ডাইনামিকভাবে mutualFriendsCount জুড়ে দেওয়া
+    // ৩.৫ সব ইউনিক মিউচুয়াল ফ্রেন্ডের ডিটেইলস একবারে আনা
+    const mutualUserDetailsMap = new Map();
+    if (allUniqueMutualIds.size > 0) {
+      const mutualUsers = await User.find({
+        _id: { $in: Array.from(allUniqueMutualIds) },
+      })
+        .select("name profilePic")
+        .lean();
+
+      mutualUsers.forEach((u) => {
+        mutualUserDetailsMap.set(u._id.toString(), u);
+      });
+    }
+
+    // ৪. ডাইনামিকভাবে mutualFriendsCount ও mutualFriends অ্যারে জুড়ে দেওয়া
     return targetUsers.map((item) => {
       const idStr = (isNestedFriend ? item.friend._id : item._id).toString();
-      const count = mutualCountMap.get(idStr) || 0;
+      const mIdsSet = mutualIdsMap.get(idStr) || new Set();
+
+      const mutualFriendsList = Array.from(mIdsSet)
+        .slice(0, 5)
+        .map((mId) => mutualUserDetailsMap.get(mId))
+        .filter(Boolean);
+
+      const mutualData = {
+        mutualFriendsCount: mIdsSet.size,
+        mutualFriends: mutualFriendsList,
+      };
 
       return isNestedFriend
-        ? { ...item, friend: { ...item.friend, mutualFriendsCount: count } }
-        : { ...item, mutualFriendsCount: count };
+        ? { ...item, friend: { ...item.friend, ...mutualData } }
+        : { ...item, ...mutualData };
     });
   }
+
   // 6. Viewing the friend list and pending request list (using aggregation)
   async getFriendList({
     userId,
