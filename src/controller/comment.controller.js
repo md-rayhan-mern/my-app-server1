@@ -20,11 +20,14 @@ export const addComment = asyncWrapper(async (req, res) => {
 // নির্দিষ্ট পোস্টের কমেন্ট বা কোনো কমেন্টের রিপ্লাই দেখা
 export const getPostComments = asyncWrapper(async (req, res) => {
   const { postId } = req.params;
-  const { parentCommentId } = req.query;
+  const { parentCommentId, page = 1, limit = 10 } = req.query;
 
   const comments = await commentService.getComments({
+    userId: req.user?._id || null,
     postId,
     parentCommentId: parentCommentId || null,
+    page: parseInt(page, 10) || 1,
+    limit: parseInt(limit, 10) || 10,
   });
 
   return res

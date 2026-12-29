@@ -6,14 +6,23 @@ import { Comment } from "../schema/comment.model.js";
 import { Notification } from "../schema/notification.model.js";
 import { AppError } from "../utils/customAppError/customAppError.js";
 import { getIo, getReceiverSocketId } from "../config/socket/socket.js";
+import {
+  NOTIFICATION_TYPES,
+  VALID_REACTION_LIST,
+  REACTION_TARGETS,
+  SOCKET_EVENTS,
+  REACTION_TYPES,
+} from "../constants/socialConstants.js";
 
 class ReactionService {
   async toggleReaction({ userId, targetId, targetType, type }) {
-    const validTypes = ["like", "love", "haha", "wow", "sad", "angry"];
-    if (!validTypes.includes(type)) {
+    if (!VALID_REACTION_LIST.includes(type)) {
       throw new AppError("Invalid reaction type.", 400);
     }
-    const TargetModel = targetType === "Post" ? Post : Comment;
+    if (!Object.values(REACTION_TARGETS).includes(targetType)) {
+      throw new AppError("Invalid reaction target.", 400);
+    }
+    const TargetModel = targetType === REACTION_TARGETS.POST ? Post : Comment;
     const session = await mongoose.startSession();
     session.startTransaction();
     try {
@@ -50,10 +59,14 @@ class ReactionService {
               {
                 recipient: targetDoc.author,
                 sender: userId,
-                type: "like",
+                type: NOTIFICATION_TYPES.LIKE,
                 reactionType: type, // <-- ৪. আপনার স্কিমার reactionType ফিল্ড
-                commentId: targetType === "Comment" ? targetId : null, // <-- ৫. কমেন্টে রিয়্যাক্ট হলে commentId বসবে
-                postId: targetType === "Post" ? targetId : targetDoc.postId,
+                commentId:
+                  targetType === REACTION_TARGETS.COMMENT ? targetId : null, // <-- ৫. কমেন্টে রিয়্যাক্ট হলে commentId বসবে
+                postId:
+                  targetType === REACTION_TARGETS.POST
+                    ? targetId
+                    : targetDoc.postId,
               },
             ],
             { session },

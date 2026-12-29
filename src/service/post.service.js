@@ -99,6 +99,7 @@ class PostService {
     return {
       ...populatedPost.toObject(),
       userReaction: null, // <-- ৫. নতুন যুক্ত করুন: নিউজফিডের সাথে ডাটা স্ট্রাকচার মিল রাখার জন্য
+      latestComments: [],
     };
   }
 
@@ -150,6 +151,74 @@ class PostService {
         },
       },
       { $unwind: "$author" },
+
+      {
+        $lookup: {
+          from: "comments",
+          let: { postId: "$_id" },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $and: [
+                    { $eq: ["$postId", "$$postId"] },
+                    { $eq: ["$parentCommentId", null] }, // শুধু মূল কমেন্ট, রিপ্লাই নয়
+                  ],
+                },
+              },
+            },
+            { $sort: { createdAt: -1 } }, // সর্বশেষ ২টি কমেন্ট নেওয়ার জন্য
+            { $limit: 2 },
+            {
+              $lookup: {
+                from: "users",
+                localField: "author",
+                foreignField: "_id",
+                as: "author",
+                pipeline: [{ $project: { name: 1, profilePic: 1 } }],
+              },
+            },
+            { $unwind: "$author" },
+            { $sort: { createdAt: 1 } },
+
+            ...(currentUserId
+              ? [
+                  {
+                    $lookup: {
+                      from: "reactions",
+                      let: { commentId: "$_id" },
+                      pipeline: [
+                        {
+                          $match: {
+                            $expr: {
+                              $and: [
+                                { $eq: ["$targetId", "$$commentId"] },
+                                { $eq: ["$userId", currentUserId] },
+                                { $eq: ["$targetType", "Comment"] },
+                              ],
+                            },
+                          },
+                        },
+                      ],
+                      as: "userReaction",
+                    },
+                  },
+                  {
+                    $addFields: {
+                      userReaction: {
+                        $ifNull: [
+                          { $arrayElemAt: ["$userReaction.type", 0] },
+                          null,
+                        ],
+                      },
+                    },
+                  },
+                ]
+              : [{ $addFields: { userReaction: null } }]),
+          ],
+          as: "latestComments",
+        },
+      },
       ...(currentUserId
         ? [
             {
