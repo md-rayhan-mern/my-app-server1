@@ -3,7 +3,11 @@ import { Friendship } from "../schema/friendship.model.js";
 import { User } from "../schema/user/user.model.js";
 import { Notification } from "../schema/notification.model.js";
 import { AppError } from "../utils/customAppError/customAppError.js";
-import { getIo, getReceiverSocketId } from "../config/socket/socket.js";
+import {
+  getIo,
+  getReceiverSocketId,
+  isUserOnline,
+} from "../config/socket/socket.js";
 import {
   FRIENDSHIP_STATUS,
   NOTIFICATION_TYPES,
@@ -95,10 +99,17 @@ class FriendshipService {
           .select("name email profilePic")
           .lean();
 
+        // রিসিভারের সাপেক্ষে প্রেরকের মিউচুয়াল ফ্রেন্ড ও isOnline স্ট্যাটাস বের করা
+        const [senderWithMutual] = await this.attachMutualFriendsCount(
+          recipientId,
+          [senderInfo],
+          false,
+        );
+
         const io = getIo();
         io.to(receiverSocketId).emit(SOCKET_EVENTS.NEW_NOTIFICATION, {
           ...createdNotification.toObject(),
-          sender: senderInfo,
+          sender: senderWithMutual,
         });
       }
 
@@ -158,10 +169,17 @@ class FriendshipService {
           .select("name email profilePic")
           .lean();
 
+        // রিকোয়েস্ট পাঠানো ব্যক্তির (requesterId) সাপেক্ষে অ্যাক্সেপ্টকারীর (userId) মিউচুয়াল ফ্রেন্ড ও isOnline স্ট্যাটাস বের করা
+        const [senderWithMutual] = await this.attachMutualFriendsCount(
+          requesterId,
+          [senderInfo],
+          false,
+        );
+
         const io = getIo();
         io.to(receiverSocketId).emit(SOCKET_EVENTS.NEW_NOTIFICATION, {
           ...createdNotification.toObject(),
-          sender: senderInfo,
+          sender: senderWithMutual,
         });
       }
 
@@ -191,7 +209,7 @@ class FriendshipService {
       }).session(session);
 
       if (!friendship) {
-        throw new AppError("No friend requests received.", 404);
+        throw new AppError("Friendship or pending request not found.", 404);
       }
 
       const wasAccepted = friendship.status === FRIENDSHIP_STATUS.ACCEPTED;
@@ -201,7 +219,7 @@ class FriendshipService {
       // If they were already friends, decrease the `friendsCount` for both by 1.
       if (wasAccepted) {
         await User.updateMany(
-          { _id: { $in: [userId, targetUserId] } },
+          { _id: { $in: [userId, targetUserId] }, friendsCount: { $gt: 0 } },
           { $inc: { friendsCount: -1 } },
           { session },
         );
@@ -226,7 +244,10 @@ class FriendshipService {
     if (userId.toString() === targetUserId.toString()) {
       throw new AppError("You cannot block yourself.", 400);
     }
-
+    const targetUser = await User.findById(targetUserId).select("_id").lean();
+    if (!targetUser) {
+      throw new AppError("User not found.", 404);
+    }
     const session = await mongoose.startSession();
     session.startTransaction();
 
@@ -254,7 +275,7 @@ class FriendshipService {
 
         if (wasAccepted) {
           await User.updateMany(
-            { _id: { $in: [userId, targetUserId] } },
+            { _id: { $in: [userId, targetUserId] }, friendsCount: { $gt: 0 } },
             { $inc: { friendsCount: -1 } },
             { session },
           );
@@ -329,11 +350,17 @@ class FriendshipService {
               ...item,
               friend: {
                 ...item.friend,
+                isOnline: isUserOnline(item.friend._id),
                 mutualFriendsCount: 0,
                 mutualFriends: [],
               },
             }
-          : { ...item, mutualFriendsCount: 0, mutualFriends: [] },
+          : {
+              ...item,
+              isOnline: isUserOnline(item._id),
+              mutualFriendsCount: 0,
+              mutualFriends: [],
+            },
       );
     }
 
@@ -392,7 +419,10 @@ class FriendshipService {
         .lean();
 
       mutualUsers.forEach((u) => {
-        mutualUserDetailsMap.set(u._id.toString(), u);
+        mutualUserDetailsMap.set(u._id.toString(), {
+          ...u,
+          isOnline: isUserOnline(u._id),
+        });
       });
     }
 
@@ -407,6 +437,7 @@ class FriendshipService {
         .filter(Boolean);
 
       const mutualData = {
+        isOnline: isUserOnline(idStr),
         mutualFriendsCount: mIdsSet.size,
         mutualFriends: mutualFriendsList,
       };
@@ -607,9 +638,13 @@ class FriendshipService {
       specialConditions.push({ _id: { $in: mutualFriendUserIds } });
     }
     if (currentUser?.address?.addressText) {
+      const escapedAddress = currentUser.address.addressText.replace(
+        /[.*+?^${}()|[\]\\]/g,
+        "\\$&",
+      );
       specialConditions.push({
         "address.addressText": {
-          $regex: currentUser.address.addressText,
+          $regex: escapedAddress,
           $options: "i",
         },
       });
@@ -669,6 +704,7 @@ class FriendshipService {
         pagination: { total: 0, page, limit, totalPages: 0, hasMore: false },
       };
     }
+    const escapedQuery = cleanQuery.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
     const currentUserId = new mongoose.Types.ObjectId(userId);
     const skip = (page - 1) * limit;
@@ -722,8 +758,8 @@ class FriendshipService {
     const searchFilter = {
       _id: idCondition,
       $or: [
-        { name: { $regex: cleanQuery, $options: "i" } },
-        { email: { $regex: cleanQuery, $options: "i" } },
+        { name: { $regex: escapedQuery, $options: "i" } },
+        { email: { $regex: escapedQuery, $options: "i" } },
       ],
     };
 

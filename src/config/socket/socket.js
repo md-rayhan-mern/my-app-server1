@@ -43,3 +43,7 @@ export const getIo = () => {
 export const getReceiverSocketId = (receiverId) => {
   return onlineUsers.get(receiverId?.toString());
 };
+// নির্দিষ্ট ইউজার অনলাইনে আছে কি না তা চেক করার হেল্পার ফাংশন
+export const isUserOnline = (userId) => {
+  return onlineUsers.has(userId?.toString());
+};
