@@ -180,7 +180,24 @@ class PostService {
             },
             { $unwind: "$author" },
             { $sort: { createdAt: 1 } },
-
+            {
+              $lookup: {
+                from: "comments",
+                localField: "_id",
+                foreignField: "parentCommentId",
+                as: "replies",
+              },
+            },
+            {
+              $addFields: {
+                repliesCount: { $size: "$replies" }, // প্রতিটি প্রিভিউ কমেন্টের রিপ্লাই সংখ্যা
+              },
+            },
+            {
+              $project: {
+                replies: 0, // বাড়তি অ্যারে বাদ দিয়ে শুধু সংখ্যাটি রাখা হলো
+              },
+            },
             ...(currentUserId
               ? [
                   {
